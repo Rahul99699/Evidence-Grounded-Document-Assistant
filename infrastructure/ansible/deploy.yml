@@ -1,0 +1,40 @@
+---
+- name: Deploy DocuRAG 2.0 on Ubuntu EC2
+  hosts: docurag_servers
+  become: true
+  vars:
+    app_dir: /opt/docurag
+
+  tasks:
+    - name: Install Docker and Docker Compose plugin
+      apt:
+        name:
+          - docker.io
+          - docker-compose-plugin
+          - git
+        state: present
+        update_cache: yes
+
+    - name: Ensure Docker service is running
+      service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Ensure application directory exists
+      file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Start DocuRAG 2.0 stack
+      command: docker compose up -d --build
+      args:
+        chdir: "{{ app_dir }}"
+
+    - name: Verify backend health
+      uri:
+        url: http://localhost:8000/api/health
+        status_code: 200
+      retries: 5
+      delay: 10

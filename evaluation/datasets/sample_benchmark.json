@@ -1,0 +1,10 @@
+[
+  {
+    "question": "What orchestration framework does DocuRAG 2.0 use?",
+    "ground_truth": "DocuRAG 2.0 uses LangGraph for agentic RAG orchestration."
+  },
+  {
+    "question": "Which embedding model is used by default?",
+    "ground_truth": "sentence-transformers/all-MiniLM-L6-v2 is used by default."
+  }
+]

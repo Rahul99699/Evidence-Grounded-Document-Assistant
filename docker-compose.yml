@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: docurag-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-docurag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-docurag_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-docurag}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docurag}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: docurag-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-20b}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+      - CHROMA_PATH=/app/chroma_db
+      - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-docurag}:${POSTGRES_PASSWORD:-docurag_pass}@postgres:5432/${POSTGRES_DB:-docurag}
+    volumes:
+      - chroma_data:/app/chroma_db
+      - upload_data:/app/uploads
+      - bm25_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: docurag-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  chroma_data:
+  upload_data:
+  bm25_data:

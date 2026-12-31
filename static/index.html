@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DocuRAG Assistant</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #f4f7f6; color: #333; }
+        .container { max-width: 850px; margin: 2rem auto; padding: 2rem; background: #fff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #2c3e50; margin-bottom: 0.5rem; }
+        p.subtitle { text-align: center; color: #7f8c8d; margin-top: 0; margin-bottom: 2rem; font-size: 0.95em; }
+        .section { margin-bottom: 2rem; padding-bottom: 2rem; border-bottom: 1px solid #eee; }
+        .section:last-child { border-bottom: none; }
+        
+        .upload-area { display: flex; gap: 10px; align-items: center; }
+        input[type="file"] { border: 1px solid #ddd; padding: 8px; border-radius: 4px; flex-grow: 1; }
+        button { background-color: #3498db; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold; transition: background 0.3s; }
+        button:hover { background-color: #2980b9; }
+        button:disabled { background-color: #95a5a6; cursor: not-allowed; }
+        
+        .query-area { display: flex; gap: 10px; }
+        input[type="text"] { flex-grow: 1; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 16px; }
+        
+        #response-container { margin-top: 2rem; display: none; }
+        .answer-box { background: #e8f4f8; padding: 1.5rem; border-radius: 6px; border-left: 4px solid #3498db; margin-bottom: 1.5rem; white-space: normal; line-height: 1.6; }
+        
+        .card-title { font-weight: bold; margin-bottom: 0.5rem; color: #2c3e50; display: flex; justify-content: space-between; align-items: center; }
+        .source-item { background: #f9f9f9; padding: 10px; margin-bottom: 8px; border-radius: 4px; font-size: 0.9em; border: 1px solid #eee; }
+        .source-page-card { background: #fffdf5; border: 1px solid #f1df9b; border-radius: 8px; padding: 1rem; margin: 0 0 1rem; }
+        .source-page-heading { font-weight: 700; color: #374151; margin-bottom: 0.65rem; }
+        .source-page-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32rem; overflow: auto; line-height: 1.65; }
+        .source-page-text mark { background: #ffe477; color: #1f2937; border-radius: 3px; padding: 1px 2px; }
+        
+        /* Timing Table */
+        .timing-table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; margin-bottom: 1.5rem; font-size: 0.9em; }
+        .timing-table th, .timing-table td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #e1e8ed; }
+        .timing-table th { background-color: #f8fafc; color: #475569; font-weight: 600; }
+        .timing-table tr:hover { background-color: #f1f5f9; }
+        .timing-badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.8em; font-weight: bold; background: #e0f2fe; color: #0284c7; }
+        
+        .metadata-box { margin-top: 0.5rem; font-size: 0.8em; color: #00ff00; font-family: monospace; background: #1e293b; padding: 12px; border-radius: 6px; overflow-x: auto; max-height: 200px; }
+        
+        .loader { display: none; border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 22px; height: 22px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .status-msg { margin-top: 10px; font-size: 0.9em; font-weight: bold; }
+        .success { color: #27ae60; }
+        .error { color: #c0392b; }
+        .streaming-indicator { display: inline-block; width: 8px; height: 16px; background-color: #3498db; animation: blink 0.8s infinite; vertical-align: middle; margin-left: 4px; }
+        @keyframes blink { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>DocuRAG Assistant</h1>
+    <p class="subtitle">Hybrid Retrieval • 10 Candidates Reranked to 5 • First Gemini/Groq Answer • Latency Tracking</p>
+    
+    <!-- Upload Section -->
+    <div class="section">
+        <h3>1. Upload Document</h3>
+        <div class="upload-area">
+            <input type="file" id="pdf-upload" accept="application/pdf">
+            <button id="upload-btn" onclick="uploadPDF()">Upload & Ingest</button>
+            <div class="loader" id="upload-loader"></div>
+        </div>
+        <div id="upload-status" class="status-msg"></div>
+    </div>
+
+    <!-- Query Section -->
+    <div class="section">
+        <h3>2. Ask a Question</h3>
+        <div class="query-area">
+            <input type="text" id="query-input" placeholder="e.g. What are the main applications of AI?" onkeydown="if(event.key==='Enter') askQuestion()">
+            <button id="query-btn" onclick="askQuestion()">Ask Agent</button>
+            <div class="loader" id="query-loader"></div>
+        </div>
+        <div id="query-status" class="status-msg error"></div>
+    </div>
+
+    <!-- Response Section -->
+    <div id="response-container">
+        <div id="source-pages-section" style="display:none; margin-bottom: 1.5rem;">
+            <div class="card-title"><span id="source-pages-title">Full source page</span> <span class="timing-badge">Relevant passage highlighted</span></div>
+            <div id="source-pages-list"></div>
+        </div>
+
+        <div class="card-title">Simple summary <span id="stream-badge" class="timing-badge" style="display:none;">Streaming...</span></div>
+        <div class="answer-box">
+            <span id="answer-text"></span>
+            <span id="streaming-cursor" class="streaming-indicator" style="display:none;"></span>
+        </div>
+        
+        <!-- Step Timings Section -->
+        <div id="timings-section" style="display:none; margin-bottom: 1.5rem;">
+            <div class="card-title">Execution Step Timings</div>
+            <table class="timing-table">
+                <thead>
+                    <tr>
+                        <th>Pipeline Step</th>
+                        <th>Funnel Size</th>
+                        <th>Time Taken</th>
+                    </tr>
+                </thead>
+                <tbody id="timings-table-body"></tbody>
+            </table>
+        </div>
+
+        <div class="card-title">Sources Used:</div>
+        <div id="sources-list"></div>
+        
+        <div class="card-title" style="margin-top: 1.5rem;">Raw Metadata:</div>
+        <pre class="metadata-box" id="metadata-text"></pre>
+    </div>
+</div>
+
+<script>
+    async function uploadPDF() {
+        const fileInput = document.getElementById('pdf-upload');
+        const uploadBtn = document.getElementById('upload-btn');
+        const loader = document.getElementById('upload-loader');
+        const status = document.getElementById('upload-status');
+        
+        if (!fileInput.files[0]) {
+            status.textContent = "Please select a PDF file first.";
+            status.className = "status-msg error";
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append("file", fileInput.files[0]);
+
+        uploadBtn.disabled = true;
+        loader.style.display = "block";
+        status.textContent = "Uploading document... Ingestion running in background.";
+        status.className = "status-msg";
+
+        try {
+            const response = await fetch('/api/upload', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await response.json();
+            
+            if (response.ok) {
+                status.textContent = data.message || "File uploaded successfully. Processing in background.";
+                status.className = "status-msg success";
+            } else {
+                throw new Error(data.detail || "Upload failed");
+            }
+        } catch (error) {
+            status.textContent = `Error: ${error.message}`;
+            status.className = "status-msg error";
+        } finally {
+            uploadBtn.disabled = false;
+            loader.style.display = "none";
+        }
+    }
+
+    function renderTimings(timings) {
+        const timingsSection = document.getElementById('timings-section');
+        const tableBody = document.getElementById('timings-table-body');
+        tableBody.innerHTML = '';
+
+        const steps = [
+            { name: "1. Hybrid Search (Vector + BM25)", pool: "Up to 10 candidates", key: "retrieval_sec" },
+            { name: "2. Cross-Encoder Reranking", pool: "Top 5 chunks", key: "reranking_sec" },
+            { name: "3. AI Answer (Gemini + Groq race)", pool: "Uses the final 5 chunks", key: "llm_generation_sec" },
+            { name: "Total End-to-End Latency", pool: "Whole request", key: "total_request_sec", highlight: true }
+        ];
+
+        steps.forEach(step => {
+            if (timings[step.key] !== undefined) {
+                const tr = document.createElement('tr');
+                if (step.highlight) tr.style.fontWeight = "bold";
+                tr.innerHTML = `
+                    <td>${step.name}</td>
+                    <td><span class="timing-badge">${step.pool}</span></td>
+                    <td>${timings[step.key]}s</td>
+                `;
+                tableBody.appendChild(tr);
+            }
+        });
+
+        timingsSection.style.display = "block";
+    }
+
+    function renderSourcePages(sources) {
+        const section = document.getElementById('source-pages-section');
+        const list = document.getElementById('source-pages-list');
+        list.innerHTML = '';
+        const pages = new Map();
+
+        (sources || []).forEach(source => {
+            const key = `${source.document_id || source.filename}:${source.page_number}`;
+            if (!pages.has(key)) {
+                pages.set(key, {
+                    filename: source.filename || 'Document',
+                    pageNumber: source.page_number || '?',
+                    pageText: source.page_text || '',
+                    passages: []
+                });
+            }
+            if (source.matched_text) pages.get(key).passages.push(source.matched_text.trim());
+        });
+
+        pages.forEach(page => {
+            const card = document.createElement('section');
+            card.className = 'source-page-card';
+            const heading = document.createElement('div');
+            heading.className = 'source-page-heading';
+            heading.textContent = `${page.filename} · Page ${page.pageNumber}`;
+            card.appendChild(heading);
+
+            const pageBody = document.createElement('div');
+            pageBody.className = 'source-page-text';
+            const ranges = [];
+            page.passages.forEach(passage => {
+                if (!passage || !page.pageText) return;
+                let start = page.pageText.indexOf(passage);
+                let length = passage.length;
+                if (start < 0) {
+                    const preview = passage.slice(0, 140);
+                    start = preview ? page.pageText.indexOf(preview) : -1;
+                    length = preview.length;
+                }
+                if (start >= 0) ranges.push({ start, end: start + length });
+            });
+            ranges.sort((a, b) => a.start - b.start);
+            let cursor = 0;
+            ranges.forEach(range => {
+                if (range.start < cursor) return;
+                pageBody.append(document.createTextNode(page.pageText.slice(cursor, range.start)));
+                const mark = document.createElement('mark');
+                mark.textContent = page.pageText.slice(range.start, range.end);
+                pageBody.appendChild(mark);
+                cursor = range.end;
+            });
+            pageBody.append(document.createTextNode(page.pageText.slice(cursor)));
+            if (!page.pageText) {
+                pageBody.textContent = `The original file is unavailable. Retrieved passage:\n\n${page.passages[0] || 'No passage text available.'}`;
+            }
+            card.appendChild(pageBody);
+            list.appendChild(card);
+        });
+
+        const hasFullPage = [...pages.values()].some(page => page.pageText);
+        document.getElementById('source-pages-title').textContent = hasFullPage ? 'Full source page' : 'Retrieved passage';
+        section.style.display = pages.size ? 'block' : 'none';
+    }
+
+    async function askQuestion() {
+        const queryInput = document.getElementById('query-input');
+        const queryBtn = document.getElementById('query-btn');
+        const loader = document.getElementById('query-loader');
+        const status = document.getElementById('query-status');
+        const responseContainer = document.getElementById('response-container');
+        const sourcePagesList = document.getElementById('source-pages-list');
+        const sourcePagesSection = document.getElementById('source-pages-section');
+        const answerText = document.getElementById('answer-text');
+        const streamBadge = document.getElementById('stream-badge');
+        const streamingCursor = document.getElementById('streaming-cursor');
+        const sourcesList = document.getElementById('sources-list');
+        const metadataText = document.getElementById('metadata-text');
+        const timingsSection = document.getElementById('timings-section');
+        
+        const query = queryInput.value.trim();
+        if (!query) return;
+
+        queryBtn.disabled = true;
+        loader.style.display = "block";
+        status.textContent = "";
+        
+        answerText.innerHTML = "";
+        sourcePagesList.innerHTML = "";
+        sourcePagesSection.style.display = "none";
+        sourcesList.innerHTML = "";
+        metadataText.textContent = "";
+        timingsSection.style.display = "none";
+        
+        responseContainer.style.display = "block";
+        streamBadge.style.display = "none";
+        streamingCursor.style.display = "none";
+
+        try {
+            const response = await fetch('/api/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: query })
+            });
+
+            const responseText = await response.text();
+            let data = {};
+            try {
+                data = responseText ? JSON.parse(responseText) : {};
+            } catch {
+                data = { detail: responseText || `Request failed (${response.status})` };
+            }
+            if (!response.ok) {
+                throw new Error(data.detail || data.message || `Query failed (${response.status})`);
+            }
+
+            answerText.textContent = data.answer || "I couldn't generate an answer for that question.";
+            renderSourcePages(data.sources || []);
+            sourcesList.innerHTML = '';
+            if (data.sources && data.sources.length > 0) {
+                data.sources.forEach(src => {
+                    const div = document.createElement('div');
+                    div.className = 'source-item';
+                    const rerank = src.rerank_score != null ? Number(src.rerank_score).toFixed(2) : 'N/A';
+                    const title = document.createElement('strong');
+                    title.textContent = `${src.source_id || 'Source'} `;
+                    div.appendChild(title);
+                    div.append(`${src.filename || 'Unknown'} (Page ${src.page_number || '?'}) - Rerank Score: ${rerank}`);
+                    sourcesList.appendChild(div);
+                });
+            } else {
+                sourcesList.innerHTML = '<div class="source-item">No sources found. Upload and index a document to ask questions about its contents.</div>';
+            }
+
+            if (data.timings) renderTimings(data.timings);
+            metadataText.textContent = JSON.stringify(data, null, 2);
+        } catch (error) {
+            status.textContent = `Error: ${error.message}`;
+        } finally {
+            queryBtn.disabled = false;
+            loader.style.display = "none";
+            streamBadge.style.display = "none";
+            streamingCursor.style.display = "none";
+        }
+    }
+</script>
+</body>
+</html>
