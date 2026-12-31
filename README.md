@@ -1,6 +1,6 @@
-# DocuRAG | Grounded Document Intelligence
+# Evidence-Grounded Document Assistant
 
-**Turn long documents into clear, source-backed answers.** DocuRAG combines hybrid search, reranking, and language models to help people find the evidence behind an answer instead of relying on an opaque response.
+**Turn long documents into clear, source-backed answers.** This project combines hybrid search, reranking, and language models to help people find the evidence behind an answer instead of relying on an opaque response.
 
 ## What it does
 
